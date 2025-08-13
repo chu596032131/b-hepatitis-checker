@@ -1,5 +1,200 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
-<head><meta charset="utf-8"><title>B型肝炎健保給付條件線上檢核</title></head>
-<body><h1>這是簡化示例，請將之前的完整 HTML 內容放到這裡</h1></body>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B型肝炎健保給付自動檢核工具（完整版+歷史三次判定）</title>
+<style>
+body { font-family: Arial, sans-serif; background-color: #f4f4f9; padding: 20px; }
+h1 { text-align: center; color: #333; }
+label { display: block; margin-top: 10px; }
+input, select, textarea, table { width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; }
+button { margin-top: 20px; padding: 10px 20px; background-color: #4CAF50; color: white; border: none; cursor: pointer; }
+button:hover { background-color: #45a049; }
+.result { margin-top: 20px; padding: 15px; background-color: #fff; border-radius: 5px; white-space: pre-wrap; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #999; padding: 5px; text-align: center; }
+</style>
+</head>
+<body>
+
+<h1>B型肝炎健保給付自動檢核工具</h1>
+
+<form id="bhepForm">
+  <label>性別：
+    <select id="gender"><option value="male">男</option><option value="female">女</option></select>
+  </label>
+  <label>HBsAg：
+    <select id="hbsAg"><option value="positive">陽性</option><option value="negative">陰性</option></select>
+  </label>
+  <label>HBeAg：
+    <select id="hbeAg"><option value="positive">陽性</option><option value="negative">陰性</option></select>
+  </label>
+  <label>Anti-HBc：
+    <select id="antiHbc"><option value="positive">陽性</option><option value="negative">陰性</option></select>
+  </label>
+  <label>AST（IU/L）：<input type="number" id="ast" step="any"></label>
+  <label>血小板（10^9/L）：<input type="number" id="plt" step="any"></label>
+  <label>年齡（歲）：<input type="number" id="age"></label>
+  <label>PT延長（秒）：<input type="number" id="pt" step="any"></label>
+  <label>T-Bil（mg/dL）：<input type="number" id="tBil" step="any"></label>
+  <label>特殊情境：
+    <select id="special">
+      <option value="none">無</option>
+      <option value="pregnancy">孕婦</option>
+      <option value="chemo">化療</option>
+      <option value="organTransplant">器官移植</option>
+      <option value="liverCirrhosis">肝硬化</option>
+    </select>
+  </label>
+  <label>懷孕週數：<input type="number" id="pregWeek" step="any"></label>
+  <label>抗藥性：
+    <select id="resistance">
+      <option value="none">無</option>
+      <option value="lamivudine">Lamivudine</option>
+      <option value="entecavir">Entecavir</option>
+      <option value="telbivudine">Telbivudine</option>
+    </select>
+  </label>
+  <label>已治療月份數：<input type="number" id="treatMonths" step="1" value="0"></label>
+
+  <h3>ALT / HBV DNA 歷史值（可輸入多次測量，YYYY-MM-DD 格式）</h3>
+  <table id="historyTable">
+    <tr>
+      <th>日期</th>
+      <th>ALT</th>
+      <th>HBV DNA (IU/mL)</th>
+      <th><button type="button" onclick="addRow()">新增</button></th>
+    </tr>
+  </table>
+
+  <button type="button" onclick="checkEligibility()">檢核給付資格</button>
+</form>
+
+<div class="result" id="result"></div>
+
+<script>
+function addRow() {
+    const table = document.getElementById("historyTable");
+    const row = table.insertRow();
+    const dateCell = row.insertCell(0);
+    const altCell = row.insertCell(1);
+    const hbvCell = row.insertCell(2);
+    const delCell = row.insertCell(3);
+    dateCell.innerHTML = '<input type="date">';
+    altCell.innerHTML = '<input type="number" step="any">';
+    hbvCell.innerHTML = '<input type="number" step="any">';
+    delCell.innerHTML = '<button type="button" onclick="deleteRow(this)">刪除</button>';
+}
+
+function deleteRow(btn) {
+    const row = btn.parentNode.parentNode;
+    row.parentNode.removeChild(row);
+}
+
+function calculateFIB4(age, ast, alt, plt) {
+    return (age * ast) / (plt * Math.sqrt(alt));
+}
+
+function checkEligibility() {
+    const gender = document.getElementById('gender').value;
+    const ast = parseFloat(document.getElementById('ast').value);
+    const plt = parseFloat(document.getElementById('plt').value);
+    const age = parseFloat(document.getElementById('age').value);
+    const pt = parseFloat(document.getElementById('pt').value);
+    const tBil = parseFloat(document.getElementById('tBil').value);
+    const hbsAg = document.getElementById('hbsAg').value;
+    const hbeAg = document.getElementById('hbeAg').value;
+    const antiHbc = document.getElementById('antiHbc').value;
+    const special = document.getElementById('special').value;
+    const pregWeek = parseFloat(document.getElementById('pregWeek').value);
+    const resistance = document.getElementById('resistance').value;
+    const treatMonths = parseInt(document.getElementById('treatMonths').value) || 0;
+
+    const altNormal = (gender === "male") ? 50 : 35;
+
+    // 讀取歷史值
+    const table = document.getElementById('historyTable');
+    let altHistory = [];
+    let hbvHistory = [];
+    let dateHistory = [];
+    for(let i=1;i<table.rows.length;i++){
+        const dateVal = table.rows[i].cells[0].children[0].value;
+        const altVal = parseFloat(table.rows[i].cells[1].children[0].value);
+        const hbvVal = parseFloat(table.rows[i].cells[2].children[0].value);
+        if(dateVal && !isNaN(altVal) && !isNaN(hbvVal)) {
+            dateHistory.push(new Date(dateVal));
+            altHistory.push(altVal);
+            hbvHistory.push(hbvVal);
+        }
+    }
+
+    // 排序日期
+    const combined = dateHistory.map((d,i)=>({date:d, alt:altHistory[i], hbv:hbvHistory[i]}));
+    combined.sort((a,b)=>a.date-b.date);
+
+    let resultText = "";
+    const fib4 = calculateFIB4(age, ast, altHistory.length>0?altHistory[altHistory.length-1]:altNormal, plt);
+    resultText += `FIB-4 值：${fib4.toFixed(2)}\n`;
+
+    const liverDecomp = (pt >= 3 || tBil >= 2);
+    resultText += `肝代償不全：${liverDecomp ? "符合" : "不符合"}\n`;
+
+    let eligibleDrugs = ["Lamivudine 100mg", "Entecavir 1mg", "Telbivudine", "Tenofovir disoproxil", "Tenofovir alafenamide"];
+    if(resistance!=="none") eligibleDrugs = eligibleDrugs.filter(d=>!d.toLowerCase().includes(resistance));
+
+    // HBeAg陽性
+    if(hbsAg==="positive" && hbeAg==="positive") {
+        const lastALT = altHistory[altHistory.length-1] || 0;
+        const lastHBV = hbvHistory[hbvHistory.length-1] || 0;
+        if(lastALT >= 5*altNormal || (lastALT >= 2*altNormal && lastHBV >= 20000)) {
+            let monthsLeft = Math.max(12-treatMonths,0);
+            resultText += "慢性活動性 B 肝（HBeAg陽性）符合健保給付條件\n";
+            resultText += `建議藥物：${eligibleDrugs.join(", ")}\n`;
+            resultText += `療程剩餘月數：${monthsLeft} 月\n`;
+        } else resultText += "慢性活動性 B 肝（HBeAg陽性）不符合給付\n";
+    }
+
+    // HBeAg陰性（檢查三次 ALT/HBV DNA 間隔）
+    if(hbsAg==="positive" && hbeAg==="negative" && combined.length>=3) {
+        let validCount = 0;
+        for(let i=0;i<combined.length-2;i++){
+            let a1 = combined[i].alt >= 2*altNormal;
+            let a2 = combined[i+1].alt >= 2*altNormal;
+            let a3 = combined[i+2].alt >= 2*altNormal;
+            let d1 = combined[i+1].date - combined[i].date;
+            let d2 = combined[i+2].date - combined[i+1].date;
+            let intervalCheck = (d1 >= 60*24*60*60*1000) && (d2 >= 60*24*60*60*1000); // ≥ 2 個月間隔（保守取 2 個月）
+            let hbvCheck = combined[i].hbv >= 2000 && combined[i+1].hbv >= 2000 && combined[i+2].hbv >= 2000;
+            if(a1 && a2 && a3 && intervalCheck && hbvCheck) validCount++;
+        }
+        if(validCount>0){
+            let monthsLeft = Math.max(36-treatMonths,0);
+            resultText += "慢性活動性 B 肝（HBeAg陰性）符合健保給付條件（三次 ALT/HBV DNA 間隔判定）\n";
+            resultText += `建議藥物：${eligibleDrugs.join(", ")}\n`;
+            resultText += `療程剩餘月數：${monthsLeft} 月\n`;
+        } else resultText += "慢性活動性 B 肝（HBeAg陰性）不符合給付（三次 ALT/HBV DNA 間隔不足）\n";
+    }
+
+    if(special==="pregnancy" && pregWeek>=27 && hbvHistory[hbvHistory.length-1]>=1e6){
+        resultText += "孕婦給付條件符合（Telbivudine 或 TDF）\n";
+    }
+    if(special==="chemo" && (hbsAg==="positive" || (hbsAg==="negative" && antiHbc==="positive"))){
+        resultText += "化療期間給付條件符合\n";
+    }
+    if(special==="organTransplant") resultText += "器官移植相關給付條件符合\n";
+
+    if(resistance!=="none") resultText += `抗藥性：${resistance}，建議更換對抗藥株有效藥物\n`;
+
+    if(fib4<1.45) resultText += "肝纖維化程度：F0-F1\n";
+    else if(fib4>=1.45 && fib4<=3.25) resultText += "肝纖維化程度：F2-F3\n";
+    else resultText += "肝纖維化程度：F4（高度纖維化/肝硬化）\n";
+
+    if(eligibleDrugs.includes("Entecavir 1mg")) resultText += "Entecavir 每日限 1 粒\n";
+
+    document.getElementById('result').innerText = resultText;
+}
+</script>
+
+</body>
 </html>
